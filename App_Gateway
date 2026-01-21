@@ -1,0 +1,23 @@
+AWS:
+Traffic flow is depend on type of CNI we used, In AWS we generally used "AWS VPC CNI" in this pod is first class citizen, node IP and pod IPs will come from same VPC, node IP's are comes from Primary ENI(eth0) & Pod IPs are comes from secondary ENIs(eth1,eth2..etc) attached to node with same subnet. So there may be IP exhaustion happens in AWS if we use more pods.
+ALB traffic flow from internet( Using AWS VPC CNI as CNI ):
+Here traffic can go directly to pod or nodes based on configuration in ingress.yml:
+Client -> ALB -> Pod IP
+Client -> ALB -> Node IP -> kube-proxy -> Pod ( Node mode )
+Note: In AWS SG at Worker node level with source as ALB-IP with ports as ( application ports ) allowed automatically by ALB controller.
+Prefix Delegation:
+There is addon called "ENABLE_PREFIX_DELEGATION= true" in AWS if we enable it then CNI will assign pod IPs from chunks of subnet range of worker node.Pod Ips come from the same subnet as the no IP, prefix delegation just changes how IPs are allocated. And in AWS depends on node size number of ENIs will differ like m5.large has 3 ENIs & c5.4xlarge has 8 ENIs
+Ex: Node with subnet: 10.0.1.0/24 & VM size is m5.large with 3 ENIs.
+Once prefix delegation kicks in CNI will ask AWS "give me pod IPs in chunks of /28 from subnet of Nodes", AWS allocates prefixes inside the same /24.If node has 3 ENIs,Each ENI can receive 1 /28 prefix( default ) and /28 is fixed.
+Like:
+ENI-0 will get IPs from 10.0.1.32/28 & ENI-1 will get IPs from 10.0.1.48/28 & ENI-2 will get IPs from 10.0.1.64/28
+
+
+Azure:
+Traffic flow is depend on type of CNI we used, In Azure we generally used "Azure Overlay" in this pods will get IP's from overlay and nodes will get IP's from subnet. So there is IP exhaustion will happen in azure.
+Application Gateway traffic flow from internet ( Using Azure Overlay )
+Client -> App Gateway -> NodeIP-NodePort(auto-used by AGIC) -> kube proxy -> Pod ( Here hops are more because of that latency is more compared to AWS ).
+Why here hops ae more and why Node IP & kubeproy coming in between?
+In azure overlay networking "Pod IP's are not Vnet-Routable" so App gateway cannot reach them directly, Application Gateway routes to nodeports via kubernetes services. Application Gateway not reach Cluster IP directly so that AGIC will create Nodeport and maps with ClusterIP.
+AGIC creates backend pools with AKS node IPs & It maps clusterIP service port to NodePort.
+Note: In this Case we should create NSG Rule( ports:30000-32767 ) with source as Application Gateway IP or its subnet and attached to subnet of AKS nodes because for Application gateway to reach to AKS node subent we should allow it as ingress rule.( Manually Task )
